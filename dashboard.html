@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dashboard - CloudNexus</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="dashboard">
+    <div class="sidebar">
+      <div style="padding:1rem 1.5rem;font-weight:700;border-bottom:1px solid #334155;margin-bottom:0.5rem">
+        Cloud<span style="color:#818cf8">Nexus</span>
+      </div>
+      <button class="menu-item active" onclick="show('auth',this)">🔐 Authentication</button>
+      <button class="menu-item" onclick="show('db',this)">🗄️ Database</button>
+      <button class="menu-item" onclick="show('storage',this)">📦 Storage</button>
+      <div style="margin-top:auto;padding:1rem 1.5rem;border-top:1px solid #334155;margin-top:1rem">
+        <div style="font-size:0.85rem" id="user-name">User</div>
+        <button class="btn btn-sm" style="margin-top:0.5rem;background:#334155;color:#94a3b8;width:100%" onclick="Auth.logout();location.href='login.html'">Logout</button>
+      </div>
+    </div>
+
+    <div class="main">
+      <!-- AUTH PANEL -->
+      <div id="panel-auth">
+        <h2>🔐 Authentication — AWS DynamoDB</h2>
+        <div class="stats">
+          <div class="card stat-box"><div class="number" id="s-total">-</div><div class="label">Total Users</div></div>
+          <div class="card stat-box"><div class="number" id="s-confirmed">-</div><div class="label">Confirmed</div></div>
+          <div class="card stat-box"><div class="number" style="font-size:1rem">eu-north-1</div><div class="label">Region</div></div>
+        </div>
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem">
+            <h3>Users (from DynamoDB)</h3>
+            <button class="btn btn-primary btn-sm" onclick="loadAuth()">🔄 Refresh</button>
+          </div>
+          <table>
+            <thead><tr><th>Name</th><th>Email</th><th>Status</th><th>Created</th><th>Action</th></tr></thead>
+            <tbody id="user-tbody"><tr><td colspan="5">Loading from AWS...</td></tr></tbody>
+          </table>
+        </div>
+        <div class="console" id="auth-log"></div>
+      </div>
+
+      <!-- DATABASE PANEL -->
+      <div id="panel-db" style="display:none">
+        <h2>🗄️ Database — AWS DynamoDB</h2>
+        <div class="stats">
+          <div class="card stat-box"><div class="number">CloudUsers</div><div class="label">Table Name</div></div>
+          <div class="card stat-box"><div class="number" id="d-items">-</div><div class="label">Total Items</div></div>
+          <div class="card stat-box"><div class="number" style="font-size:1rem">eu-north-1</div><div class="label">Region</div></div>
+        </div>
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem">
+            <h3>DynamoDB Items</h3>
+            <button class="btn btn-primary btn-sm" onclick="loadDB()">🔄 Refresh</button>
+          </div>
+          <div style="overflow-x:auto">
+            <table>
+              <thead><tr><th>Email</th><th>Name</th><th>Password</th><th>Status</th><th>Created</th><th>Action</th></tr></thead>
+              <tbody id="db-tbody"><tr><td colspan="6">Loading from AWS...</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="console" id="db-log"></div>
+      </div>
+
+      <!-- STORAGE PANEL -->
+      <div id="panel-storage" style="display:none">
+        <h2>📦 Storage — AWS S3</h2>
+        <div class="stats">
+          <div class="card stat-box"><div class="number" id="f-count">-</div><div class="label">Files</div></div>
+          <div class="card stat-box"><div class="number" id="f-size">-</div><div class="label">Total Size</div></div>
+          <div class="card stat-box"><div class="number" style="font-size:0.8rem">cloudnexus-harshitmanhas</div><div class="label">Bucket</div></div>
+        </div>
+        <div class="upload-area" id="upload-area" onclick="document.getElementById('file-input').click()">
+          <p>📁 Click or drag files here to upload to S3</p>
+          <input type="file" id="file-input" hidden multiple>
+        </div>
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem">
+            <h3>S3 Bucket Objects</h3>
+            <button class="btn btn-primary btn-sm" onclick="loadStorage()">🔄 Refresh</button>
+          </div>
+          <div class="file-list" id="file-list"><p>Loading from AWS...</p></div>
+        </div>
+        <div class="console" id="s3-log"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://sdk.amazonaws.com/js/aws-sdk-2.1692.0.min.js"></script>
+  <script src="app.js"></script>
+  <script>
+    // Auth check
+    if (!Auth.isLoggedIn()) { location.href = 'login.html'; }
+    else { document.getElementById('user-name').textContent = Auth.current.name; }
+
+    // Panel switching
+    function show(panel, btn) {
+      ['auth','db','storage'].forEach(p => {
+        document.getElementById('panel-' + p).style.display = p === panel ? 'block' : 'none';
+      });
+      document.querySelectorAll('.menu-item').forEach(m => m.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+      if (panel === 'auth') loadAuth();
+      if (panel === 'db') loadDB();
+      if (panel === 'storage') loadStorage();
+    }
+
+    // ── AUTH PANEL ──
+    async function loadAuth() {
+      log('auth-log', 'DynamoDB', 'Scan: TableName=CloudUsers', 'inf');
+      try {
+        const users = await Auth.getUsers();
+        document.getElementById('s-total').textContent = users.length;
+        document.getElementById('s-confirmed').textContent = users.filter(u => u.status === 'CONFIRMED').length;
+
+        document.getElementById('user-tbody').innerHTML = users.length === 0
+          ? '<tr><td colspan="5">No users found</td></tr>'
+          : users.map(u =>
+            `<tr><td>${u.name || '-'}</td><td>${u.email}</td>
+            <td><span class="badge badge-green">${u.status || 'ACTIVE'}</span></td>
+            <td>${u.created || '-'}</td>
+            <td><button class="btn btn-danger btn-sm" onclick="delUser('${u.email}')">Delete</button></td></tr>`
+          ).join('');
+
+        log('auth-log', 'DynamoDB', 'Scan complete. Found ' + users.length + ' users', 'ok');
+      } catch (err) {
+        log('auth-log', 'DynamoDB', 'Error: ' + err.message, 'err');
+        toast('Failed to load users: ' + err.message, 'error');
+      }
+    }
+
+    async function delUser(email) {
+      log('auth-log', 'DynamoDB', 'DeleteItem: email=' + email, 'inf');
+      try {
+        await Auth.deleteUser(email);
+        toast('User deleted', 'success');
+        log('auth-log', 'DynamoDB', 'User deleted successfully', 'ok');
+        loadAuth();
+      } catch (err) {
+        toast('Error: ' + err.message, 'error');
+      }
+    }
+
+    // ── DATABASE PANEL ──
+    async function loadDB() {
+      log('db-log', 'DynamoDB', 'Scan: TableName=CloudUsers', 'inf');
+      try {
+        const users = await Auth.getUsers();
+        document.getElementById('d-items').textContent = users.length;
+
+        document.getElementById('db-tbody').innerHTML = users.length === 0
+          ? '<tr><td colspan="6">No items</td></tr>'
+          : users.map(u =>
+            `<tr><td>${u.email}</td><td>${u.name || '-'}</td><td>${u.password ? '••••••' : '-'}</td>
+            <td>${u.status || '-'}</td><td>${u.created || '-'}</td>
+            <td><button class="btn btn-danger btn-sm" onclick="delItem('${u.email}')">Delete</button></td></tr>`
+          ).join('');
+
+        log('db-log', 'DynamoDB', 'Scan complete. Items: ' + users.length, 'ok');
+      } catch (err) {
+        log('db-log', 'DynamoDB', 'Error: ' + err.message, 'err');
+        toast('Error: ' + err.message, 'error');
+      }
+    }
+
+    async function delItem(email) {
+      await Auth.deleteUser(email);
+      toast('Item deleted from DynamoDB', 'success');
+      loadDB();
+    }
+
+    // ── STORAGE PANEL ──
+    async function loadStorage() {
+      log('s3-log', 'S3', 'ListObjectsV2: Bucket=cloudnexus-harshitmanhas', 'inf');
+      try {
+        const files = await Storage.listFiles();
+        document.getElementById('f-count').textContent = files.length;
+        const total = files.reduce((s, f) => s + (f.Size || 0), 0);
+        document.getElementById('f-size').textContent = formatBytes(total);
+
+        document.getElementById('file-list').innerHTML = files.length === 0
+          ? '<p style="color:#64748b">No files in bucket</p>'
+          : files.map(f =>
+            `<div class="file-item">
+              <div class="name" title="${f.Key}">${f.Key}</div>
+              <div class="size">${formatBytes(f.Size)} · ${new Date(f.LastModified).toLocaleDateString()}</div>
+              <div style="display:flex;gap:0.5rem;margin-top:0.5rem">
+                <button class="btn btn-primary btn-sm" onclick="openFile('${f.Key}')">Open</button>
+                <button class="btn btn-danger btn-sm" onclick="delFile('${f.Key}')">Delete</button>
+              </div>
+            </div>`
+          ).join('');
+
+        log('s3-log', 'S3', 'Listed ' + files.length + ' objects', 'ok');
+      } catch (err) {
+        log('s3-log', 'S3', 'Error: ' + err.message, 'err');
+        toast('Error: ' + err.message, 'error');
+      }
+    }
+
+    function openFile(key) {
+      const url = Storage.getFileUrl(key);
+      log('s3-log', 'S3', 'GetObject: ' + key, 'inf');
+      window.open(url, '_blank');
+      toast('Opening: ' + key, 'info');
+    }
+
+    async function delFile(key) {
+      log('s3-log', 'S3', 'DeleteObject: ' + key, 'inf');
+      try {
+        await Storage.deleteFile(key);
+        toast('File deleted from S3', 'success');
+        log('s3-log', 'S3', 'Deleted successfully', 'ok');
+        loadStorage();
+      } catch (err) { toast('Error: ' + err.message, 'error'); }
+    }
+
+    // Upload
+    document.getElementById('file-input').onchange = async function(e) {
+      for (const file of e.target.files) {
+        log('s3-log', 'S3', 'PutObject: ' + file.name + ' (' + formatBytes(file.size) + ')', 'inf');
+        toast('Uploading: ' + file.name, 'info');
+        try {
+          await Storage.uploadFile(file);
+          toast('Uploaded: ' + file.name, 'success');
+          log('s3-log', 'S3', 'Upload complete: ' + file.name, 'ok');
+        } catch (err) {
+          toast('Upload failed: ' + err.message, 'error');
+          log('s3-log', 'S3', 'Error: ' + err.message, 'err');
+        }
+      }
+      loadStorage();
+    };
+
+    const ua = document.getElementById('upload-area');
+    ua.ondragover = e => { e.preventDefault(); ua.style.borderColor = '#818cf8'; };
+    ua.ondragleave = () => { ua.style.borderColor = '#334155'; };
+    ua.ondrop = async e => {
+      e.preventDefault();
+      ua.style.borderColor = '#334155';
+      for (const file of e.dataTransfer.files) {
+        toast('Uploading: ' + file.name, 'info');
+        try {
+          await Storage.uploadFile(file);
+          toast('Uploaded: ' + file.name, 'success');
+        } catch (err) { toast('Upload failed: ' + err.message, 'error'); }
+      }
+      loadStorage();
+    };
+
+    // Init - load first panel
+    loadAuth();
+  </script>
+</body>
+</html>
